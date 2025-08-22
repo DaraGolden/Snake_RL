@@ -5,205 +5,134 @@ import matplotlib.animation as animation
 import random
 
 # ------------------------------------------------------------
-# Board init: returns ONLY the board (as you requested)
-# 0 = empty, 1 = snake body, 2 = snake head, 3 = fruit
+# Snake Game environment class
 # ------------------------------------------------------------
-def initialise_board(size=15):
-    board = np.zeros((size, size), dtype=int)
+class SnakeGame:
+    def __init__(self, size=15):
+        self.size = size
+        self.high_score = 0
+        self.reset()
 
-    # Place fruit
-    fruit = (random.randrange(size), random.randrange(size))
-    board[fruit] = 3
+    def reset(self):
+        self.board = np.zeros((self.size, self.size), dtype=int)
 
-    # Place head at least 1 manhattan step from fruit
-    while True:
-        head = (random.randrange(size), random.randrange(size))
-        if abs(head[0] - fruit[0]) + abs(head[1] - fruit[1]) > 1:
-            break
-    board[head] = 2
-
-    # Place one body segment adjacent to head (not on fruit)
-    neighbors = valid_neighbors(head, size)
-    random.shuffle(neighbors)
-    tail = None
-    for n in neighbors:
-        if board[n] == 0:  # empty only
-            tail = n
-            break
-    # Fallback (shouldn't hit): if all neighbors blocked, just pick any empty cell
-    if tail is None:
-        empties = list(zip(*np.where(board == 0)))
-        tail = random.choice(empties)
-    board[tail] = 1
-
-    return board
-
-def valid_neighbors(pos, size):
-    r, c = pos
-    out = []
-    if r > 0: out.append((r-1, c))
-    if r < size-1: out.append((r+1, c))
-    if c > 0: out.append((r, c-1))
-    if c < size-1: out.append((r, c+1))
-    return out
-
-# ------------------------------------------------------------
-# Reconstruct snake [head, ..., tail] from the board
-# ------------------------------------------------------------
-def reconstruct_snake(board):
-    size = board.shape[0]
-    heads = np.argwhere(board == 2)
-    if len(heads) != 1:
-        raise ValueError("Board must have exactly one snake head (value 2).")
-    head = tuple(heads[0])
-    snake = [head]
-    visited = {head}
-
-    # Walk the body by following adjacent 1's until no more
-    current = head
-    prev = None
-    while True:
-        nbrs = valid_neighbors(current, size)
-        nxt = None
-        for n in nbrs:
-            if board[n] == 1 and n not in visited:
-                nxt = n
+        # Place fruit
+        self.fruit = (random.randrange(self.size), random.randrange(self.size))
+        
+        # Place head
+        while True:
+            head = (random.randrange(self.size), random.randrange(self.size))
+            if abs(head[0] - self.fruit[0]) + abs(head[1] - self.fruit[1]) > 1:
                 break
-        if nxt is None:
-            break
-        snake.append(nxt)
-        visited.add(nxt)
-        prev, current = current, nxt
 
-    return snake
+        # Place one body segment next to head
+        neighbors = self._neighbors(head)
+        random.shuffle(neighbors)
+        for n in neighbors:
+            if self.board[n] == 0:
+                tail = n
+                break
+        else:  # fallback
+            empties = list(zip(*np.where(self.board == 0)))
+            tail = random.choice(empties)
 
-# ------------------------------------------------------------
-# Rendering
-# ------------------------------------------------------------
-def render_board(board, ax, score):
-    cmap = colors.ListedColormap(['white', 'green', 'darkgreen', 'red'])
-    bounds = [0, 1, 2, 3, 4]
-    norm = colors.BoundaryNorm(bounds, cmap.N)
-    ax.clear()
-    ax.imshow(board, cmap=cmap, norm=norm)
+        # Snake = [head, tail]
+        self.snake = [head, tail]
 
-    # grid
-    ax.set_xticks(np.arange(-0.5, board.shape[1], 1), minor=True)
-    ax.set_yticks(np.arange(-0.5, board.shape[0], 1), minor=True)
-    ax.grid(which="minor", color="black", linestyle='-', linewidth=0.5)
-    ax.tick_params(which="both", bottom=False, left=False, labelbottom=False, labelleft=False)
+        # Build board
+        self.board[:] = 0
+        self.board[self.fruit] = 3
+        self.board[head] = 2
+        self.board[tail] = 1
 
-    ax.set_title(f"Snake — Score: {score}")
+        # Initial direction (head → tail)
+        dr = head[0] - tail[0]
+        dc = head[1] - tail[1]
+        dr = (dr > 0) - (dr < 0)
+        dc = (dc > 0) - (dc < 0)
+        self.direction = (dr, dc) if (dr, dc) != (0, 0) else (0, 1)
 
-# ------------------------------------------------------------
-# Input handling
-# ------------------------------------------------------------
-direction = (0, 1)  # default movement vector (down, up, left, right) as (dr, dc)
+        self.score = 0
+        self.done = False
 
-def on_key(event):
-    global direction, snake
-    key = event.key
-    if key == "up" and direction != (1, 0):
-        direction = (-1, 0)
-    elif key == "down" and direction != (-1, 0):
-        direction = (1, 0)
-    elif key == "left" and direction != (0, 1):
-        direction = (0, -1)
-    elif key == "right" and direction != (0, -1):
-        direction = (0, 1)
+        return self.board
 
-# ------------------------------------------------------------
-# Step update
-# ------------------------------------------------------------
-def step(_frame):
-    global board, snake, direction, score, ani, game_over
+    def step(self, action=None):
+        """Perform one step of the game.
+        action: (dr, dc) direction tuple or None to continue in current direction
+        returns (board, reward, done, info)
+        """
+        if self.done:
+            return self.board, 0, True, {}
 
-    if game_over:
-        return
+        if action is not None:
+            if not((self.direction[0] + action[0]) == 0 or (self.direction[1] + action[1]) == 0):
+            # check if direction would turn the snake back on itself and if so do nothing.
 
-    size = board.shape[0]
+                self.direction = action
 
-    # Get current head and fruit position from board
-    head = snake[0]
-    fruit_pos_arr = np.argwhere(board == 3)
-    fruit_pos = tuple(fruit_pos_arr[0]) if len(fruit_pos_arr) else None
+        head = self.snake[0]
+        new_head = ((head[0] + self.direction[0]) % self.size,
+                    (head[1] + self.direction[1]) % self.size)
+        
 
-    # Compute new head with wrap-around
-    new_head = ((head[0] + direction[0]) % size, (head[1] + direction[1]) % size)
+        reward = 0
+        growing = (self.board[new_head] == 3)
 
-    # Collision with body? (allow moving into the current tail if not growing)
-    body_no_tail = set(snake[:-1])  # moving into tail is OK unless we grow
-    growing = (fruit_pos is not None and new_head == fruit_pos)
-    if growing:
-        # tail won't move — so full body is blocked
-        if new_head in set(snake):
-            game_over = True
-            ani.event_source.stop()
-            return
-    else:
-        if new_head in body_no_tail:
-            game_over = True
-            ani.event_source.stop()
-            return
+        # collision
+        if new_head in (self.snake if growing else self.snake[:-1]):
+            self.done = True
+            self.high_score = max(self.high_score, self.score)
+            return self.board, -1, True, {}
 
-    # Move snake
-    snake.insert(0, new_head)
-    if not growing:
-        snake.pop()  # remove tail if not eating
-
-    # Rebuild board from snake + fruit
-    board[:] = 0
-    for segment in snake[1:]:
-        board[segment] = 1
-    board[snake[0]] = 2
-
-    # Handle fruit eat / respawn
-    if growing:
-        score += 1
-        # Place new fruit on a random empty cell
-        empties = list(zip(*np.where(board == 0)))
-        if empties:
-            board[random.choice(empties)] = 3
+        # move snake
+        self.snake.insert(0, new_head)
+        if not growing:
+            tail = self.snake.pop()
+            self.board[tail] = 0
         else:
-            # Filled the board — you win!
-            game_over = True
-            ani.event_source.stop()
-            return
-    else:
-        # Put fruit back if it exists and wasn't eaten
-        if fruit_pos is not None:
-            board[fruit_pos] = 3
+            reward = 1
+            self.score += 1
 
-    render_board(board, ax, score)
+        # rebuild board
+        self.board[:] = 0
+        for segment in self.snake[1:]:
+            self.board[segment] = 1
+        self.board[self.snake[0]] = 2
+        self.board[self.fruit] = 3
 
-# ------------------------------------------------------------
-# Run game
-# ------------------------------------------------------------
-if __name__ == "__main__":
-    size = 15
-    board = initialise_board(size)
+        # place fruit if eaten
+        if growing:
+            empties = list(zip(*np.where(self.board == 0)))
+            if empties:
+                self.fruit = random.choice(empties)
+                self.board[self.fruit] = 3
 
-    # Build snake from the returned board (no separate head var needed)
-    snake = reconstruct_snake(board)
+        return self.board, reward, self.done, {}
 
-    print(snake)
-    # Choose a sensible initial direction based on head->second segment, if any
-    if len(snake) >= 2:
-        dr = snake[0][0] - snake[1][0]
-        dc = snake[0][1] - snake[1][1]
-        # Normalize to -1/0/1
-        print(dr,dc, type(dr), type(dc))
-        dr = int(dr > 0) - int(dr < 0)
-        dc = int(dc > 0) - int(dc < 0)
-        if (dr, dc) != (0, 0):
-            direction = (dr, dc)
+    def render(self, ax):
+        cmap = colors.ListedColormap(['white', 'green', 'darkgreen', 'red'])
+        bounds = [0, 1, 2, 3, 4]
+        norm = colors.BoundaryNorm(bounds, cmap.N)
+        ax.clear()
+        ax.imshow(self.board, cmap=cmap, norm=norm)
 
-    score = 0
-    game_over = False
+        # grid
+        ax.set_xticks(np.arange(-0.5, self.board.shape[1], 1), minor=True)
+        ax.set_yticks(np.arange(-0.5, self.board.shape[0], 1), minor=True)
+        ax.grid(which="minor", color="black", linestyle='-', linewidth=0.5)
+        ax.tick_params(which="both", bottom=False, left=False, labelbottom=False, labelleft=False)
 
-    fig, ax = plt.subplots()
-    render_board(board, ax, score)
-    fig.canvas.mpl_connect("key_press_event", on_key)
+        ax.set_title(f"Score: {self.score}", loc="right")
 
-    ani = animation.FuncAnimation(fig, lambda f: step(f), interval=200)
-    plt.show()
+    def _neighbors(self, pos):
+        r, c = pos
+        out = []
+        if r > 0: out.append((r-1, c))
+        if r < self.size-1: out.append((r+1, c))
+        if c > 0: out.append((r, c-1))
+        if c < self.size-1: out.append((r, c+1))
+        return out
+
+
+
