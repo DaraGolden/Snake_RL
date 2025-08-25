@@ -4,11 +4,12 @@ import matplotlib.pyplot as plt
 from matplotlib import colors
 import matplotlib.animation as animation
 import random
+import time
 
 # ------------------------------------------------------------
 # Interactive loop with animation
 # ------------------------------------------------------------
-game = SnakeGame(size=15)
+game = SnakeGame(size=10)
 fig, ax = plt.subplots()
 
 direction_map = {
@@ -37,7 +38,7 @@ def update(_frame):
         ax.text(0.5, 0.5, f"High Score: {game.high_score}",
                 ha="center", va="center", fontsize=16, transform=ax.transAxes)
         plt.draw()
-        plt.pause(5)
+        plt.pause(3)
         plt.close(fig)
         ani.event_source.stop()
         return
@@ -52,5 +53,5 @@ def update(_frame):
     game.render(ax)
 
 fig.canvas.mpl_connect("key_press_event", on_key)
-ani = animation.FuncAnimation(fig, update, interval=200)
+ani = animation.FuncAnimation(fig, update, interval=300)
 plt.show()
